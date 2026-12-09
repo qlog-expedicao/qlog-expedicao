@@ -17,13 +17,28 @@ const TIPOS=[['coleta','📦 Coleta'],['estorno','↩️ Estorno'],['recebimento
 const tipoRow=()=>`<div class="row tipo">${TIPOS.map(([k,t])=>`<button data-tipo="${k}" class="${f.tipo===k?'on':''}">${window.Tema?Tema.ic(k)+'<span>'+t.replace(/^\S+\s/,'')+'</span>':t}</button>`).join('')}</div>`;
 const tagHTML=r=>`<span class="tag ${esc(r.tipo==='recebimento'?'rec':r.tipo)}">${L.tipoNome(r.tipo).toUpperCase()}</span>`;
 const stCls=s=>s==='CONFERIDO OK'?'c-ok':s==='DIVERGENTE'?'c-bad':'c-wait';
-function itensHTML(){const t=L.itensTot(f.itens);return (f.itens.length?f.itens.map((x,i)=>`<div class="item"><span class="icod">${esc(x.cod)}</span><button data-iq="-1" data-ii="${i}">−</button><b class="iqt">${x.qtd}</b><button data-iq="1" data-ii="${i}">+</button><button data-idel="${i}" class="idel">🗑</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+
+function itensHTML(){const t=L.itensTot(f.itens);return (f.itens.length?f.itens.map((x,i)=>`<div class="item"><span class="icod">${esc(L.recCodMostra(x.cod))}</span><button data-iq="-1" data-ii="${i}">−</button><b class="iqt">${x.qtd}</b><button data-iq="1" data-ii="${i}">+</button><button data-idel="${i}" class="idel">🗑</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+
   `<p class="tot">Total: <b>${t.cods}</b> itens · <b>${t.un}</b> unidades</p>`;}
+// v4.3.71: busca pequena ao lado do título Transportadora (Coleta/Estorno) e Cliente (Recebimento). Filtra os botões enquanto digita, sem redesenhar a tela (o campo não perde o foco).
+let buscaCli='',buscaForn='';
+function buscaCabHTML(rotulo,qual,valor){const id=qual==='forn'?'buscaForn':'buscaCli';
+  return `<div class="cliCab"><label>${rotulo}</label><span class="cliBusca">${ic('localizar')}<input id="${id}" type="text" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Buscar" aria-label="Buscar" value="${esc(valor)}"><button type="button" class="cliBuscaX" data-busca-x="${qual}" aria-label="Limpar busca"${String(valor||'').trim()?'':' hidden'}>${ic('fechar')}</button></span></div>`;}
+function buscaAplicar(qual){const forn=qual==='forn',q=forn?buscaForn:buscaCli;
+  const lista=document.getElementById(forn?'fornLista':'cliLista');if(!lista)return 0;let vis=0;
+  lista.querySelectorAll(forn?'button[data-forn]':'button[data-cli]').forEach(b=>{const ok=L.buscaCombina(forn?b.dataset.forn:b.dataset.cli,q);b.classList.toggle('cliOff',!ok);if(ok)vis++;});
+  const x=document.querySelector(`[data-busca-x="${qual}"]`);if(x)x.hidden=!String(q||'').trim();
+  return vis;}
+function buscaLigar(qual){const inp=document.getElementById(qual==='forn'?'buscaForn':'buscaCli');
+  if(inp)inp.addEventListener('input',()=>{if(qual==='forn')buscaForn=inp.value;else buscaCli=inp.value;buscaAplicar(qual);});
+  buscaAplicar(qual);}
+function buscaLimpar(){buscaCli='';buscaForn='';}
+function buscaSemResultado(qual){const forn=qual==='forn',q=String((forn?buscaForn:buscaCli)||'').trim();if(!q)return '';
+  const l=forn?fornecedores():clientes();return l.some(n=>L.buscaCombina(n,q))?'':q;}
 function novaRec(){const fl=fornecedores();$('#main').innerHTML=tipoRow()+`
-<label>Cliente</label><div class="cli">${fl.map(c=>`<button data-forn="${esc(c)}" class="${f.forn===c?'on':''}">${esc(c)}</button>`).join('')}<button id="addForn">➕ Novo cliente</button></div>
+${buscaCabHTML('Cliente','forn',buscaForn)}<div class="cli" id="fornLista">${fl.map(c=>`<button data-forn="${esc(c)}" class="${f.forn===c?'on':''}">${esc(c)}</button>`).join('')}<button id="addForn">➕ Novo cliente</button></div>
 <button class="big ok" id="recScan" style="font-size:24px;padding:22px">${ic('mira')} Ler código de barras (scanner)</button>
-<label>Itens recebidos</label><div id="itens">${itensHTML()}</div>
-<div class="row edAdd recAdd"><input id="addCodTxt" placeholder="Código" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="recScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="addCod">${ic('adicionar')} Adicionar</button></div>
+<label>Processo</label><div id="itens">${itensHTML()}</div>
+<div class="row edAdd recAdd"><input id="addCodTxt" placeholder="Processo" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="recScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="addCod">${ic('adicionar')} Adicionar</button></div>
 <p><small>Os códigos são opcionais. Pode salvar agora e completar depois no Histórico.</small></p>
 <label>📷 Fotos dos produtos (${f.fotos.length})</label>${fotosHTML(f.fotos,'fotos',1)}<button class="big alt" data-foto="fotos">📷 Tirar foto dos produtos</button>
 <label>🧾 Romaneio (${f.romaneio.length})</label>${fotosHTML(f.romaneio,'romaneio',1)}<button class="big alt" data-foto="romaneio">🧾 Tirar foto do romaneio</button>
@@ -33,8 +48,8 @@ function novaRec(){const fl=fornecedores();$('#main').innerHTML=tipoRow()+`
 <button class="big ok" id="salvar">💾 Salvar</button><button class="big" id="salvarEnv">💾 Salvar e 📤 Compartilhar</button><button class="big alt" id="reset">🔄 Limpar (reset)</button>
 <input type="file" id="cam" accept="image/*" capture="environment" multiple hidden>`;
   ['obs'].forEach(k=>$('#'+k).oninput=e=>f[k]=e.target.value);
-  ligarLeitor('#addCodTxt',addCodManual);}
-function addCodManual(v0){const i=$('#addCodTxt');if(!i)return;const vs=L.leitorQuebra(v0!=null?v0:i.value);i.value='';if(!vs.length)return;vs.forEach(v=>{f.itens=L.addItem(f.itens,v);});if($('#itens'))$('#itens').innerHTML=itensHTML();try{i.focus({preventScroll:true});}catch(e){i.focus();}}
+  ligarLeitor('#addCodTxt',addCodManual);buscaLigar('forn');}
+function addCodManual(v0){const i=$('#addCodTxt');if(!i)return;const vs=L.leitorQuebra(v0!=null?v0:i.value);i.value='';if(!vs.length)return;vs.forEach(v=>{f.itens=L.addItem(f.itens,L.recCodLimpa(v));});if($('#itens'))$('#itens').innerHTML=itensHTML();try{i.focus({preventScroll:true});}catch(e){i.focus();}}
 // v4.3.53: campo de código no Recebimento (e no Histórico/Editar) aceita leitor físico/bluetooth: Enter (também keyCode 13), Tab, quebra de linha; bip vale mesmo sem o campo focado
 function ligarLeitor(sel,addFn){const i=$(sel);if(!i)return;
   i.setAttribute('autocomplete','off');i.setAttribute('autocapitalize','off');i.setAttribute('spellcheck','false');
@@ -55,7 +70,7 @@ document.addEventListener('keydown',e=>{const al=leitorAlvo();if(!al)return;if(e
   if(r.rapido)leitorH=setTimeout(()=>{const p=L.leitorPausa(leitorSt,Date.now());leitorSt=p;if(p.fim&&p.code){const a=leitorAlvo();if(a)a.add(p.code);}},L.LEITOR_PAUSA+20);
 },true);
 const qtdDe=(it,c)=>{const x=it.find(i=>i.cod===L.addItem([],c)[0].cod);return x?x.qtd:0;};
-function lerContinuoForm(){abrirMulti('Recebimento: ler códigos',code=>{f.itens=L.addItem(f.itens,code);if($('#itens'))$('#itens').innerHTML=itensHTML();return qtdDe(f.itens,code);},()=>{if(tab==='nova')nova();},f.itens);}
+function lerContinuoForm(){abrirMulti('Recebimento: ler códigos',code=>{f.itens=L.addItem(f.itens,L.recCodLimpa(code));if($('#itens'))$('#itens').innerHTML=itensHTML();return qtdDe(f.itens,code);},()=>{if(tab==='nova')nova();},f.itens);}
 function openDB(){return new Promise((ok,er)=>{const q=indexedDB.open('qlog',1);q.onupgradeneeded=()=>q.result.createObjectStore('regs',{keyPath:'id'});q.onsuccess=()=>ok(q.result);q.onerror=()=>er(q.error);});}
 const tx=(m,fn)=>new Promise((ok,er)=>{const t=db.transaction('regs',m),s=t.objectStore('regs'),r=fn(s);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>er(t.error);});
 async function load(){regs=(await tx('readonly',s=>s.getAll())||[]).sort((a,b)=>b.ts-a.ts);}
@@ -142,7 +157,7 @@ async function pedirFotoNuvem(el){const id=detalhe;const r=id&&regs.find(x=>x.id
   if(tab==='hist'&&detalhe===r.id)render();}
 function render(){if(tab!=='sobre')telaAnt=tab;try{document.documentElement.dataset.tela=tab;}catch(e){}document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));navAdm();if(tab==='adm'&&!admOn())tab='nova';{const ft=document.querySelector('footer');if(ft)ft.style.display=tab==='sobre'?'':'none';}({nova,hist,rel,sobre,loc,arquivo:arquivoTela,adm:admTela})[tab]();}
 function nova(){if(f.tipo==='recebimento')return novaRec();const cl=clientes();$('#main').innerHTML=tipoRow()+`
-${f.tipo==='estorno'?estCab():''}<label>Transportadora</label><div class="cli">${cl.map(c=>`<button data-cli="${esc(c)}" class="${f.cliente===c?'on':''}"${f.cliente===c?autoCls('cliente'):''}>${esc(c)}</button>`).join('')}<button id="addCli">➕ Nova transportadora</button></div>
+${f.tipo==='estorno'?estCab():''}${buscaCabHTML('Transportadora','cli',buscaCli)}<div class="cli" id="cliLista">${cl.map(c=>`<button data-cli="${esc(c)}" class="${f.cliente===c?'on':''}"${f.cliente===c?autoCls('cliente'):''}>${esc(c)}</button>`).join('')}<button id="addCli">➕ Nova transportadora</button></div>
 <label>NFs (separe com - ou espaço)</label><input id="nfs" type="text" inputmode="text" autocomplete="off" placeholder="NFs" value="${esc(f.nfs)}"${autoCls('nfs')}>${autoDica('nfs')}
 <label>Volumes</label><div class="row vt">${[['palete','🟫 Paletes'],['volume','📦 Volumes']].map(([k,t])=>`<div><small>${t}</small><input data-vt="${k}" type="number" inputmode="numeric" placeholder="0" value="${esc(f.vt[k])}"${k==='volume'?autoCls('volume'):''}>${k==='volume'?autoDica('volume'):''}</div>`).join('')}</div>
 <p class="tot">Total: <b id="vtp">${+f.vt.palete||0}</b> paletes · <b id="vtv">${+f.vt.volume||0}</b> volumes</p>
@@ -164,6 +179,7 @@ ${f.tipo==='estorno'?'<label>Motivo do estorno</label><input id="motivo" value="
 <button class="big ok" id="salvar">💾 Salvar</button><button class="big" id="salvarEnv">💾 Salvar e 📤 Compartilhar</button><button class="big alt" id="reset">🔄 Limpar (reset)</button>
 <input type="file" id="cam" accept="image/*" capture="environment" multiple hidden>`;
   ['nfs','confEsp','motorista','placa','obs'].forEach(k=>$('#'+k).oninput=e=>f[k]=e.target.value);if($('#motivo'))$('#motivo').oninput=e=>f.motivo=e.target.value;
+  buscaLigar('cli');
   document.querySelectorAll('[data-vt]').forEach(i=>i.oninput=e=>{f.vt[i.dataset.vt]=e.target.value;$('#vtp').textContent=+f.vt.palete||0;$('#vtv').textContent=+f.vt.volume||0;});
   $('#confLido').onkeydown=e=>{if(e.key==='Enter')conferirCod($('#confLido').value);};}
 const HAS_BD='BarcodeDetector' in window;
@@ -296,16 +312,16 @@ async function scan(file){try{const bd=new BarcodeDetector();const b=await creat
 async function salvar(enviar){if(window.Nuvem&&Nuvem.liberado&&!Nuvem.liberado())return toast('Entre com seu acesso para usar o app');if(window.Nuvem&&Nuvem.esperando&&Nuvem.esperando())return;if(window.Nuvem&&Nuvem.travado&&Nuvem.travado())return toast('Acesso bloqueado pelo ADM');if(f.tipo==='recebimento')return salvarRec(enviar);const r={id:Date.now()+''+Math.floor(Math.random()*1e4),ts:Date.now(),seq:L.proxSeq(regs,f.tipo),tipo:f.tipo,cliente:f.cliente,nfs:L.parseNFs(f.nfs),volumes:L.volTotal(f.vt),vtipos:{palete:+f.vt.palete||0,volume:+f.vt.volume||0},conf:f.confLidos.length?{esperados:L.parseCods(f.confEsp),lidos:f.confLidos}:null,
   motorista:f.motorista.trim(),placa:f.placa.trim().toUpperCase(),obs:f.obs.trim(),fotos:f.fotos,romaneio:f.romaneio,caminhao:f.caminhao};if(f.tipo==='estorno'){r.motivo=f.motivo.trim();if(f.origem)r.origem=f.origem;}
   const e=L.validar(r);if(e.length){$('#erro').innerHTML=e.map(esc).join('<br>');return;}
-  if(window.Nuvem&&Nuvem.on){r.autorUid=Nuvem.uid;}await tx('readwrite',s=>s.put(r));await load();window.Nuvem&&Nuvem.salvar(r);f=novo();rascLimpar();toast('✅ Salvo');if(enviar)compartilhar(r);tab='hist';detalhe=r.id;render();}
+  if(window.Nuvem&&Nuvem.on){r.autorUid=Nuvem.uid;}await tx('readwrite',s=>s.put(r));await load();window.Nuvem&&Nuvem.salvar(r);f=novo();rascLimpar();buscaLimpar();toast('✅ Salvo');if(enviar)compartilhar(r);tab='hist';detalhe=r.id;render();}
 async function salvarRec(enviar){if(window.Nuvem&&Nuvem.liberado&&!Nuvem.liberado())return toast('Entre com seu acesso para usar o app');if(window.Nuvem&&Nuvem.travado&&Nuvem.travado())return toast('Acesso bloqueado pelo ADM');const r={id:Date.now()+''+Math.floor(Math.random()*1e4),ts:Date.now(),seq:L.proxSeq(regs,'recebimento'),tipo:'recebimento',cliente:f.forn,nfs:L.parseNFs(f.nfs),volumes:0,
   itens:f.itens.map(x=>({cod:x.cod,qtd:x.qtd})),skuEsp:null,obs:f.obs.trim(),fotos:f.fotos,romaneio:f.romaneio,caminhao:[]};
   const e=L.validar(r);if(e.length){$('#erro').innerHTML=e.map(esc).join('<br>');return;}
-  if(window.Nuvem&&Nuvem.on){r.autorUid=Nuvem.uid;}await tx('readwrite',s=>s.put(r));await load();window.Nuvem&&Nuvem.salvar(r);f=novo();rascLimpar();f.tipo='recebimento';toast('✅ Salvo');if(enviar)compartilhar(r);tab='hist';detalhe=r.id;render();}
+  if(window.Nuvem&&Nuvem.on){r.autorUid=Nuvem.uid;}await tx('readwrite',s=>s.put(r));await load();window.Nuvem&&Nuvem.salvar(r);f=novo();rascLimpar();buscaLimpar();f.tipo='recebimento';toast('✅ Salvo');if(enviar)compartilhar(r);tab='hist';detalhe=r.id;render();}
 function grpHTML(c){return [['c-ok','✔ OK',c.ok],['c-dif','⚠ Quantidade diferente',c.dif],['c-bad','✖ Faltou',c.faltou],['c-mais','➕ A mais',c.amais]].map(([k,t,a])=>
-  `<div class="grp"><div class="gh ${k}">${t} (${a.length})</div>${a.length?'<table><tr><th>Código</th><th>Esperado</th><th>Lido</th></tr>'+a.map(x=>`<tr><td>${esc(x.cod)}</td><td>${x.esp}</td><td>${x.lido}</td></tr>`).join('')+'</table>':'<p><small>Nenhum</small></p>'}</div>`).join('');}
+  `<div class="grp"><div class="gh ${k}">${t} (${a.length})</div>${a.length?'<table><tr><th>Código</th><th>Esperado</th><th>Lido</th></tr>'+a.map(x=>`<tr><td>${esc(L.recCodMostra(x.cod))}</td><td>${x.esp}</td><td>${x.lido}</td></tr>`).join('')+'</table>':'<p><small>Nenhum</small></p>'}</div>`).join('');}
 function detRec(r){const c=L.conferirSku(r.itens,r.skuEsp),t=L.itensTot(r.itens);$('#main').innerHTML=`<button class="big alt" id="voltar">⬅ Voltar</button><div class="card">${tagHTML(r)} <span class="st ${stCls(c.status)}">${c.status}</span>
- <pre style="white-space:pre-wrap;font-size:17px">${esc(L.resumo(r))}</pre></div>
- <div class="card"><b>${ic('lista')} Códigos dos produtos</b>${t.cods?`<p>${t.cods} código${t.cods===1?'':'s'} · ${t.un} unidade${t.un===1?'':'s'}</p><div id="detItens">`+edItensRead(r.itens)+'</div>':`<p>Nenhum código ainda.</p>`}
+ <pre style="white-space:pre-wrap;font-size:17px">${esc(L.shareTxt(r))}</pre></div>
+ <div class="card"><b>${ic('lista')} Processo</b>${t.cods?`<p>${t.cods} código${t.cods===1?'':'s'} · ${t.un} unidade${t.un===1?'':'s'}</p><div id="detItens">`+edItensRead(r.itens)+'</div>':`<p>Nenhum código ainda.</p>`}
  <button class="big" id="addCods">${ic('adicionar')} ${t.cods?'Adicionar mais códigos':'Adicionar códigos'}</button></div>
  <div class="card"><b>📋 Conferência com lista de SKU</b>${r.skuEsp?`<p>Lista: ${r.skuEsp.length} códigos · ${r.skuEsp.reduce((s,x)=>s+x.qtd,0)} unidades. Lido: ${t.cods} códigos · ${t.un} unidades.</p>`+grpHTML(c):'<p>Lista de SKU ainda não recebida.</p>'}
  <button class="big" id="skuBtn">📋 ${r.skuEsp?'Editar lista de SKU':'Conferir com lista de SKU'}</button></div>
@@ -327,21 +343,21 @@ function skuModal(r){const m=$('#modal');m.innerHTML=`<div style="max-height:90v
   $('#skuFile').onchange=ev=>{const fl=ev.target.files[0];if(!fl)return;const rd=new FileReader();rd.onload=()=>{const l=L.parseSkuLista(rd.result);if(!l.length)return toast('Não achei códigos no arquivo');$('#skuTxt').value=L.skuTexto(l);toast(l.length+' códigos importados');};rd.readAsText(fl);};
   $('#skuCam').onclick=()=>{let tmp=L.parseSkuLista($('#skuTxt').value);abrirMulti('Lista de SKU: ler códigos',code=>{tmp=L.addItem(tmp,code);const e=$('#skuTxt');if(e)e.value=L.skuTexto(tmp);return qtdDe(tmp,code);},()=>{const e=$('#skuTxt');if(e)e.value=L.skuTexto(tmp);},tmp);};}
 
-const edItensRead=it=>(it||[]).map(x=>`<div class="item"><span class="icod">${esc(x.cod)}</span><b class="iqt">${x.qtd}</b></div>`).join('');
+const edItensRead=it=>(it||[]).map(x=>`<div class="item"><span class="icod">${esc(L.recCodMostra(x.cod))}</span><b class="iqt">${x.qtd}</b></div>`).join('');
 // v4.3.52: completar códigos de um Recebimento pelo Histórico (mesma gravação/nuvem da edição)
 function addCodsModal(r){if(!L.podeEditar(r,usuario()))return toast(L.podePedir(r,usuario())?prazoTxt():'Só quem fez o registro ou o ADM pode adicionar códigos');
   let itens=(r.itens||[]).map(x=>({cod:x.cod,qtd:x.qtd}));
   const m=$('#modal');
-  const lista=()=>{const t=L.itensTot(itens),el=$('#acItens');if(el)el.innerHTML=(itens.length?itens.map((x,i)=>`<div class="item"><span class="icod">${esc(x.cod)}</span><button type="button" data-acq="-1" data-i="${i}">−</button><b class="iqt">${x.qtd}</b><button type="button" data-acq="1" data-i="${i}">+</button><button type="button" data-acdel="${i}" class="idel" aria-label="Tirar">${ic('lixeira')}</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+`<p class="tot">Total: <b>${t.cods}</b> itens · <b>${t.un}</b> unidades</p>`;};
+  const lista=()=>{const t=L.itensTot(itens),el=$('#acItens');if(el)el.innerHTML=(itens.length?itens.map((x,i)=>`<div class="item"><span class="icod">${esc(L.recCodMostra(x.cod))}</span><button type="button" data-acq="-1" data-i="${i}">−</button><b class="iqt">${x.qtd}</b><button type="button" data-acq="1" data-i="${i}">+</button><button type="button" data-acdel="${i}" class="idel" aria-label="Tirar">${ic('lixeira')}</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+`<p class="tot">Total: <b>${t.cods}</b> itens · <b>${t.un}</b> unidades</p>`;};
   m.innerHTML=`<div style="max-height:90vh;overflow:auto;overflow-x:hidden"><p style="font-size:20px;margin-top:0"><b>${ic('adicionar')} Adicionar códigos · ${esc(L.codigo(r))}</b></p>
     <p><small>Complementa este Recebimento.</small></p>
     <button class="big ok" id="acScan">${ic('mira')} Ler código de barras (scanner)</button>
     <div id="acItens"></div>
-    <div class="row edAdd recAdd"><input id="acCodTxt" placeholder="Código" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="acScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="acAdd">${ic('adicionar')} Adicionar</button></div>
+    <div class="row edAdd recAdd"><input id="acCodTxt" placeholder="Processo" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="acScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="acAdd">${ic('adicionar')} Adicionar</button></div>
     <p id="acE" style="color:#c62828"></p>
     <button class="big ok" id="acOk">💾 Salvar códigos</button><button class="big alt" id="acX">Cancelar</button></div>`;
   m.classList.add('on');lista();
-  const add=v=>{L.leitorQuebra(v).forEach(x=>{itens=L.addItem(itens,x);});lista();};
+  const add=v=>{L.leitorQuebra(v).forEach(x=>{itens=L.addItem(itens,L.recCodLimpa(x));});lista();};
   $('#acX').onclick=()=>m.classList.remove('on');
   const acAdd=v=>{add(v!=null?v:$('#acCodTxt').value);$('#acCodTxt').value='';try{$('#acCodTxt').focus({preventScroll:true});}catch(e){$('#acCodTxt').focus();}};
   $('#acAdd').onclick=()=>acAdd();
@@ -349,7 +365,7 @@ function addCodsModal(r){if(!L.podeEditar(r,usuario()))return toast(L.podePedir(
   $('#acItens').onclick=e=>{const b=e.target.closest('[data-acq],[data-acdel]');if(!b)return;const d=b.dataset;
     if(d.acq){const x=itens[+d.i];if(x){itens=L.addItem(itens,x.cod,+d.acq);lista();}}
     else if(d.acdel!==undefined){const x=itens[+d.acdel];if(x){itens=itens.filter(i=>i!==x);lista();}}};
-  const ler=()=>abrirMulti('Recebimento: ler códigos',code=>{itens=L.addItem(itens,code);lista();return qtdDe(itens,code);},()=>{},itens);
+  const ler=()=>abrirMulti('Recebimento: ler códigos',code=>{itens=L.addItem(itens,L.recCodLimpa(code));lista();return qtdDe(itens,code);},()=>{},itens);
   $('#acScan').onclick=ler;$('#acScan2').onclick=ler;
   $('#acOk').onclick=async()=>{if(!edPode())return toast('Acesso bloqueado pelo ADM');
     let rec=null;try{rec=await tx('readonly',s=>s.get(r.id));}catch(e){}if(!rec)rec=regs.find(x=>x.id===r.id);if(!rec){m.classList.remove('on');return render();}
@@ -369,8 +385,9 @@ async function nuvemEnviar(r,b){if(!b||b.dataset.ok==='1'||b.disabled)return;b.d
   try{if(!Nuvem.on&&Nuvem.pulso)await Nuvem.pulso();if(Nuvem.on){if(!r.autorUid){r.autorUid=Nuvem.uid;await tx('readwrite',s=>s.put(r));}
       if(await Nuvem.salvar(r)){toast('✅ Salvo');await load();return render();}}
     toast(navigator.onLine===false?'Sem conexão':'Não foi possível salvar');}catch(e){toast((window.nvFalha?nvFalha(e):'Não foi possível concluir'));}b.disabled=false;}
+// v4.3.70: Recebimento manda o texto da Observação (shareTxt) junto com as fotos, no mesmo caminho do Expedição
 async function compartilhar(r){let x=r;if(L.fotosFaltando(r)&&window.Nuvem&&Nuvem.on&&Nuvem.fotosDe){try{const fn=await Nuvem.fotosDe(r.id);if(fn&&L.FOTO_CAMPOS.some(k=>(fn[k]||[]).length))x=Object.assign({},r,fn);}catch(e){}}
-  const t=L.resumo(x),p=L.shareFotos(x);
+  const t=L.shareTxt(x),p=L.shareFotos(x);
   if(window.AndroidShare){AndroidShare.share(t,JSON.stringify(p),'');return;}
   if(navigator.share){let fs=[];try{fs=p.map((d,i)=>dataUrlFile(d,L.codigo(r)+'_'+(i+1)+'.jpg'));}catch(e){fs=[];}
     if(fs.length){const env=()=>navigator.share({text:t,files:fs});
@@ -431,11 +448,11 @@ function abrirEdicao(r){if(!L.podeEditar(r,usuario()))return toast(L.podePedir(r
 function edLer(){if(!ed)return;document.querySelectorAll('[data-ec]').forEach(i=>{ed.c[i.dataset.ec]=i.value;});}
 // v4.3.30: produtos e leitores também no Editar (igual ao Novo)
 const ic=k=>window.Tema?Tema.ic(k):'';
-function edItensHTML(){const it=ed.c.itens,t=L.itensTot(it);return (it.length?it.map((x,i)=>`<div class="item"><span class="icod">${esc(x.cod)}</span><button data-eiq="-1" data-ii="${i}">−</button><b class="iqt">${x.qtd}</b><button data-eiq="1" data-ii="${i}">+</button><button data-eidel="${i}" class="idel" aria-label="Tirar">${ic('lixeira')}</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+`<p class="tot">Total: <b>${t.cods}</b> itens · <b>${t.un}</b> unidades</p>`;}
+function edItensHTML(){const it=ed.c.itens,t=L.itensTot(it);return (it.length?it.map((x,i)=>`<div class="item"><span class="icod">${esc(L.recCodMostra(x.cod))}</span><button data-eiq="-1" data-ii="${i}">−</button><b class="iqt">${x.qtd}</b><button data-eiq="1" data-ii="${i}">+</button><button data-eidel="${i}" class="idel" aria-label="Tirar">${ic('lixeira')}</button></div>`).join(''):'<p><small>Nenhum código ainda.</small></p>')+`<p class="tot">Total: <b>${t.cods}</b> itens · <b>${t.un}</b> unidades</p>`;}
 function edConfHTML(){const l=ed.c.confLidos;return (l.length?`<p class="tot">${esc(L.confResumo(l))}</p>`+l.map((x,i)=>`<div class="item edCf ${x.ok?'c-ok':'c-bad'}"><span class="icod">${ic(x.ok?'ok':'erro')} ${esc(x.cod)}${(x.n||1)>1?' <small>· '+x.n+' vezes</small>':''}</span><button data-ecrm="${i}" class="idel" aria-label="Tirar">${ic('lixeira')}</button></div>`).join(''):'<p><small>Nenhum código conferido ainda.</small></p>');}
-function edProdHTML(rec){return rec?`<div class="card edProd"><b class="edTit">${ic('recebimento')} Itens recebidos</b>
+function edProdHTML(rec){return rec?`<div class="card edProd"><b class="edTit">${ic('recebimento')} Processo</b>
   <button class="big ok" id="edScan">${ic('mira')} Ler código de barras (scanner)</button><div id="edItens">${edItensHTML()}</div>
-  <div class="row edAdd recAdd"><input id="edCodTxt" placeholder="Código" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="edScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="edCodAdd">${ic('adicionar')} Adicionar</button></div></div>`
+  <div class="row edAdd recAdd"><input id="edCodTxt" placeholder="Processo" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="big ok" id="edScan2" aria-label="Ler com o scanner">${ic('mira')}<small class="scLbl">scanner</small></button><button class="big alt" id="edCodAdd">${ic('adicionar')} Adicionar</button></div></div>`
  :`<div class="card edProd"><b class="edTit">${ic('lista')} Conferência de código</b>
   <label>Código(s) da NF (esperado)</label><div class="row edAdd"><input data-ec="confEsp" id="edEsp" placeholder="Código da NF" style="text-transform:uppercase" value="${esc(ed.c.confEsp)}"><button class="big alt" id="edEspScan">${ic('camera')} Ler</button></div>
   <label>Código da etiqueta</label><div class="row edAdd"><input id="edLido" placeholder="Código" style="text-transform:uppercase"><button class="big" id="edLidoOk">${ic('ok')} Conferir</button></div>
@@ -445,11 +462,11 @@ const edPode=()=>!(window.Nuvem&&((Nuvem.travado&&Nuvem.travado())||(Nuvem.esper
 document.addEventListener('click',e=>{if(!ed)return;const t=e.target.closest('[data-eiq],[data-eidel],[data-ecrm],#edScan,#edScan2,#edCodAdd,#edEspScan,#edLidoOk,#edConfScan');if(!t)return;e.stopPropagation();edLer();
   if(!edPode())return toast('Acesso bloqueado pelo ADM');const d=t.dataset;
   if(d.eiq){const x=ed.c.itens[+d.ii];if(x){ed.c.itens=L.addItem(ed.c.itens,x.cod,+d.eiq);$('#edItens').innerHTML=edItensHTML();}}
-  else if(d.eidel!==undefined){const x=ed.c.itens[+d.eidel];if(x)confirmar('Tirar o código '+x.cod+' da lista?',()=>{ed.c.itens=ed.c.itens.filter(i=>i!==x);$('#edItens').innerHTML=edItensHTML();},'Sim, tirar');}
+  else if(d.eidel!==undefined){const x=ed.c.itens[+d.eidel];if(x)confirmar('Tirar o código '+L.recCodMostra(x.cod)+' da lista?',()=>{ed.c.itens=ed.c.itens.filter(i=>i!==x);$('#edItens').innerHTML=edItensHTML();},'Sim, tirar');}
   else if(d.ecrm!==undefined){ed.c.confLidos.splice(+d.ecrm,1);$('#edConf').innerHTML=edConfHTML();}
-  else if(t.id==='edCodAdd'){const i=$('#edCodTxt'),vs=L.leitorQuebra(i&&i.value);if(!vs.length)return;vs.forEach(v=>{ed.c.itens=L.addItem(ed.c.itens,v);});$('#edItens').innerHTML=edItensHTML();i.value='';try{i.focus({preventScroll:true});}catch(e){i.focus();}}
+  else if(t.id==='edCodAdd'){const i=$('#edCodTxt'),vs=L.leitorQuebra(i&&i.value);if(!vs.length)return;vs.forEach(v=>{ed.c.itens=L.addItem(ed.c.itens,L.recCodLimpa(v));});$('#edItens').innerHTML=edItensHTML();i.value='';try{i.focus({preventScroll:true});}catch(e){i.focus();}}
   else if(t.id==='edLidoOk'){const i=$('#edLido');if(edConferir(i.value)){i.value='';}}
-  else if(t.id==='edScan'||t.id==='edScan2')abrirMulti('Editar: ler códigos',code=>{if(!ed)return 0;ed.c.itens=L.addItem(ed.c.itens,code);const o=$('#edItens');if(o)o.innerHTML=edItensHTML();return qtdDe(ed.c.itens,code);},()=>{if(ed)edTela();},ed.c.itens);
+  else if(t.id==='edScan'||t.id==='edScan2')abrirMulti('Editar: ler códigos',code=>{if(!ed)return 0;ed.c.itens=L.addItem(ed.c.itens,L.recCodLimpa(code));const o=$('#edItens');if(o)o.innerHTML=edItensHTML();return qtdDe(ed.c.itens,code);},()=>{if(ed)edTela();},ed.c.itens);
   else if(t.id==='edEspScan')abrirMulti('Código da NF',code=>{if(!ed)return 0;const n=L.normCod(code);if(n&&!L.parseCods(ed.c.confEsp).includes(n))ed.c.confEsp=(ed.c.confEsp.trim()?ed.c.confEsp.trim()+' ':'')+n;return 1;},()=>{if(ed)edTela();},[]);
   else if(t.id==='edConfScan'){if(!L.parseCods(ed.c.confEsp).length)return toast('Coloque primeiro o código esperado da NF');abrirMulti('Editar: conferir códigos',code=>{if(!ed)return 0;const c=edConferir(code);return c?(ed.c.confLidos.find(x=>x.cod===c.cod&&!!x.ok===!!c.ok)||{n:1}).n:0;},()=>{if(ed)edTela();},[]);}
 },true);
@@ -538,7 +555,7 @@ function rel(){mesLista();const rm=doMes(),x=L.relatorio(rm),tb=(o,t)=>`<h3>${t}
   <button class="big ok" id="expMes">💻 Exportar ${mesNome(mesAt)} para o notebook (com fotos)</button>`;
   $('#mesAt').onchange=e=>{mesAt=e.target.value;rel();};}
 window.updMsg=(t,pct)=>{const m=$('#updMsg');if(m)m.innerHTML=esc(t)+(pct>=0?`<div style="background:#dde;border-radius:6px;height:14px;margin-top:4px"><div style="background:#2a8a3a;height:14px;border-radius:6px;width:${Math.min(100,pct)}%"></div></div>`:'');else toast(t);};
-const APP_V='4.3.69';const APP_ATUALIZADO='17/11/2026';function pintarRodapeInfo(){const v=document.getElementById('ftV');if(v)v.textContent=APP_V;const d=document.getElementById('ftData');if(d)d.textContent=APP_ATUALIZADO;const s=document.getElementById('ftSobre');if(s&&window.L&&L.sobreFrases)s.innerHTML=L.sobreFrases.map(x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;')).join('<br>');}document.addEventListener('DOMContentLoaded',pintarRodapeInfo);let updNova=null,updChecou=0;
+const APP_V='4.3.71';const APP_ATUALIZADO='09/12/2026';function pintarRodapeInfo(){const v=document.getElementById('ftV');if(v)v.textContent=APP_V;const d=document.getElementById('ftData');if(d)d.textContent=APP_ATUALIZADO;const s=document.getElementById('ftSobre');if(s&&window.L&&L.sobreFrases)s.innerHTML=L.sobreFrases.map(x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;')).join('<br>');}document.addEventListener('DOMContentLoaded',pintarRodapeInfo);let updNova=null,updChecou=0;
 function updHTML(){if(!updNova)return '';const meio=regEmAndamento();
   // Aviso só na aba Info. Site: sozinho / aguarde registro. Android: botão Atualizar.
   if(!window.AndroidUpd){return `<div class="card" id="updCard" style="border:2px solid #2a8a3a"><b style="font-size:19px">Nova versão ${esc(updNova)} disponível</b><p style="font-size:18px;margin:8px 0">${meio?'Termine o registro pra atualizar':'Atualizando sozinho…'}</p><div id="updMsg" style="font-size:19px;margin:6px 0"></div></div>`;}
@@ -606,15 +623,16 @@ function listasHTML(){return `<div class="card">${dobra('cli','🚚 Transportado
 function sobre(){checarUpd();$('#main').innerHTML=`<div class="card infoLogoCard" style="text-align:center" aria-label="Qlog Expedição">${(window.Nuvem&&Nuvem.esteiraSvg)?'<div class="infoLogo">'+Nuvem.esteiraSvg('infoLente',true)+'</div>':'<img src="logo.png" alt="Qlog" style="width:180px;max-width:60%">'}</div>${window.Nuvem&&Nuvem.ativo()&&Nuvem.checado&&!Nuvem.on&&!Nuvem.admin?'<p style="text-align:center;margin:8px 0"><a href="#" id="nvEntrar" style="font-size:17px;color:#0b4f8a">Ainda não está na equipe? Entrar</a></p>':''}${window.Nuvem&&Nuvem.ativo()&&Nuvem.on?(Nuvem.euHTML?Nuvem.euHTML():'<div class="card"><p>'+esc(Nuvem.nome||Nuvem.login||'Este celular')+' · '+L.papelNome(Nuvem.admin?'adm':'colab')+'</p></div>'):''}<div id="updBox">${updHTML()}</div>${window.Tema?Tema.html():''}<div class="card"${window.Nuvem&&Nuvem.repPode&&!Nuvem.repPode()?' hidden':''}><button class="big alt" id="probAbrir">💬 Enviar feedback</button></div>${isIOSSafari()?'<div class="card" style="background:#e8f1fb;border:2px solid #0b4f8a"><b>📱 Instalar no iPhone</b><p style="font-size:19px">Toque em Compartilhar ⬆️ e depois em \'Adicionar à Tela de Início\'</p></div>':''}${window.Nuvem&&Nuvem.ativo()?'':'<div class="card"><button class="big alt" id="arqAbrir">📦 Arquivo</button></div>'}${window.Nuvem&&Nuvem.ativo()?'':listasHTML()}`;}
 let fotoAlvo='fotos';
 document.addEventListener('click',e=>{if(e.target.closest('#nvEntrar')){e.preventDefault();Nuvem.pedirEntrada();return;}const db_=e.target.closest('[data-dobra]');if(db_){const k=db_.dataset.dobra;abertas[k]=!abertas[k];render();return;}const fal=e.target.closest('[data-fotoload],[data-verfalt]');if(fal){e.preventDefault();pedirFotoNuvem(fal);return;}const ver=e.target.closest('[data-ver]');if(ver&&!e.target.closest('[data-del],[data-efr],[data-eft]')){e.preventDefault();abrirFotoVer(ver);return;}const t=e.target.closest('button,[data-open],[data-del]');if(!t)return;const d=t.dataset;
+  if(d.buscaX!==undefined){const forn=d.buscaX==='forn';if(forn)buscaForn='';else buscaCli='';const inp=document.getElementById(forn?'buscaForn':'buscaCli');if(inp){inp.value='';try{inp.focus({preventScroll:true});}catch(x){}}buscaAplicar(d.buscaX);return;}
   if(t.id==='updApp'){atualizarApp();return;}
-  if(d.t){tab=d.t;detalhe=null;hist.sel=null;render();}else if(d.orig!==undefined){const o=d.orig&&regs.find(x=>x.id===d.orig);f=o?L.estDeOrigem(o):Object.assign(novo(),{origemOk:1});nova();}else if(t.id==='estTrocar'){estPick();}else if(d.tipo){if(d.tipo===f.tipo)return;f.tipo=d.tipo;if(d.tipo==='estorno'&&!f.origemOk)estPick();else nova();}else if(d.cli!==undefined){f.cliente=L.alternar(f.cliente,d.cli);nova();rascAgendar();}else if(d.forn!==undefined){f.forn=L.alternar(f.forn,d.forn);nova();rascAgendar();}
-  else if(t.id==='addForn'){const m=$('#modal');m.innerHTML='<div><label>Nome do cliente</label><input id="nc"><button class="big ok" id="ncOk">Adicionar</button><button class="big alt" id="ncX">Cancelar</button></div>';m.classList.add('on');$('#nc').focus();
-    $('#ncX').onclick=()=>m.classList.remove('on');$('#ncOk').onclick=()=>{const n=$('#nc').value.trim();if(n){const c=fornecedores();if(!c.includes(n))c.push(n);setFornecedores(c);f.forn=n;}m.classList.remove('on');nova();};}
+  if(d.t){tab=d.t;detalhe=null;hist.sel=null;render();}else if(d.orig!==undefined){const o=d.orig&&regs.find(x=>x.id===d.orig);f=o?L.estDeOrigem(o):Object.assign(novo(),{origemOk:1});nova();}else if(t.id==='estTrocar'){estPick();}else if(d.tipo){if(d.tipo===f.tipo)return;f.tipo=d.tipo;if(d.tipo==='estorno'&&!f.origemOk)estPick();else nova();}else if(d.cli!==undefined){f.cliente=L.alternar(f.cliente,d.cli);buscaCli='';nova();rascAgendar();}else if(d.forn!==undefined){f.forn=L.alternar(f.forn,d.forn);buscaForn='';nova();rascAgendar();}
+  else if(t.id==='addForn'){const m=$('#modal');m.innerHTML='<div><label>Nome do cliente</label><input id="nc" value="'+esc(buscaSemResultado('forn'))+'"><button class="big ok" id="ncOk">Adicionar</button><button class="big alt" id="ncX">Cancelar</button></div>';m.classList.add('on');$('#nc').focus();
+    $('#ncX').onclick=()=>m.classList.remove('on');$('#ncOk').onclick=()=>{const n=$('#nc').value.trim();if(n){const c=fornecedores();buscaForn='';if(!c.includes(n))c.push(n);setFornecedores(c);f.forn=n;}m.classList.remove('on');nova();};}
   else if(t.id==='recScan'||t.id==='recScan2')lerContinuoForm();else if(t.id==='addCod')addCodManual();
   else if(d.iq){const x=f.itens[+d.ii];if(x){f.itens=L.addItem(f.itens,x.cod,+d.iq);$('#itens').innerHTML=itensHTML();}}
-  else if(d.idel!==undefined){const x=f.itens[+d.idel];if(x)confirmar('Tirar o código '+x.cod+' da lista?',()=>{f.itens=f.itens.filter(i=>i!==x);$('#itens').innerHTML=itensHTML();},'Sim, tirar');}
-  else if(t.id==='addCli'){const m=$('#modal');m.innerHTML='<div><label>Nome da transportadora</label><input id="nc"><button class="big ok" id="ncOk">Adicionar</button><button class="big alt" id="ncX">Cancelar</button></div>';m.classList.add('on');$('#nc').focus();
-    const fecha=()=>m.classList.remove('on');const usar=n=>{f.cliente=n;fecha();nova();};
+  else if(d.idel!==undefined){const x=f.itens[+d.idel];if(x)confirmar('Tirar o código '+L.recCodMostra(x.cod)+' da lista?',()=>{f.itens=f.itens.filter(i=>i!==x);$('#itens').innerHTML=itensHTML();},'Sim, tirar');}
+  else if(t.id==='addCli'){const m=$('#modal');m.innerHTML='<div><label>Nome da transportadora</label><input id="nc" value="'+esc(buscaSemResultado('cli'))+'"><button class="big ok" id="ncOk">Adicionar</button><button class="big alt" id="ncX">Cancelar</button></div>';m.classList.add('on');$('#nc').focus();
+    const fecha=()=>m.classList.remove('on');const usar=n=>{f.cliente=n;buscaCli='';fecha();nova();};
     $('#ncX').onclick=fecha;$('#ncOk').onclick=()=>{const n=$('#nc').value.trim();if(!n)return;const c=clientes(),r=L.transpNova(n,c);
       if(!r.ok){if(r.ja||!r.msg){usar(r.nome||n);return;}
         m.innerHTML='<div><p style="font-size:20px">'+esc(r.msg)+'</p><button class="big ok" id="ncUsa">Usar essa</button><button class="big alt" id="ncX">Cancelar</button></div>';
@@ -625,7 +643,7 @@ document.addEventListener('click',e=>{if(e.target.closest('#nvEntrar')){e.preven
   else if(t.id==='confOk')conferirCod($('#confLido').value);else if(d.ocr)abrirScanner(d.ocr);
   else if(t.id==='confScan')abrirScanner('lido');
   else if(t.id==='confScan0'){e.preventDefault();const dt=t.closest('details');if(dt)dt.open=true;abrirScanner('lido');}
-  else if(t.id==='reset')confirmar('Limpar tudo que foi preenchido nesta tela?',()=>{const tp=f.tipo;f=novo();f.tipo=tp;rascLimpar();nova();toast('🔄 Tela limpa');},'Sim, limpar');
+  else if(t.id==='reset')confirmar('Limpar tudo que foi preenchido nesta tela?',()=>{const tp=f.tipo;f=novo();f.tipo=tp;rascLimpar();buscaLimpar();nova();toast('🔄 Tela limpa');},'Sim, limpar');
   else if(t.id==='lerRom')lerRomaneio();
   else if(d.confit!==undefined)confOpcoes(+d.confit);
   else if(d.confrm!==undefined){f.confLidos.splice(+d.confrm,1);nova();}

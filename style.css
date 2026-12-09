@@ -544,3 +544,16 @@ html[data-tema=retro] .infoLogo,html[data-tema=retro] .infoLogo .poGalpao{color:
   .infoLogo .esCaixas,.infoLogo .esFita,.infoLogo .esRolo,.infoLogo .esZoom,.infoLogo .esLupa,.infoLogo .esContra,
   .infoLogo .poDr,.infoLogo .poVoo{animation:none}
 }
+
+/* v4.3.71: busca pequena ao lado do título Transportadora / Cliente */
+.cliCab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 6px;max-width:100%}
+.cliCab label{margin:0;flex:0 1 auto;min-width:0}
+.cliBusca{position:relative;display:flex;align-items:center;flex:0 1 150px;width:150px;min-width:0;max-width:55%}
+.cliBusca>.qi{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--ac);pointer-events:none}
+.cliBusca input{width:100%;min-width:0;box-sizing:border-box;font-size:15px;padding:6px 28px 6px 30px;margin:0;min-height:34px;border-width:1.5px;border-radius:17px}
+.cliBuscaX{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:26px;height:26px;padding:0;margin:0;border:0;border-radius:50%;background:transparent;color:var(--ac);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cliBuscaX[hidden]{display:none!important}
+.cliBuscaX .qi{width:15px;height:15px}
+.cli button.cliOff{display:none!important}
+html[data-tema=escuro] .cliBusca>.qi,html[data-tema=escuro] .cliBuscaX{color:#cfe0f0}
+html[data-tema=retro] .cliBusca>.qi,html[data-tema=retro] .cliBuscaX{color:var(--hd,#5a4030)}
