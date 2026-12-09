@@ -557,3 +557,23 @@ html[data-tema=retro] .infoLogo,html[data-tema=retro] .infoLogo .poGalpao{color:
 .cli button.cliOff{display:none!important}
 html[data-tema=escuro] .cliBusca>.qi,html[data-tema=escuro] .cliBuscaX{color:#cfe0f0}
 html[data-tema=retro] .cliBusca>.qi,html[data-tema=retro] .cliBuscaX{color:var(--hd,#5a4030)}
+
+/* v4.3.72: os dois robôs/veículos cinza no chão, um de cada lado da placa Qlog (identificação e Info), andam devagar de um lado para o outro no seu lado; as rodas giram enquanto andam; de vez em quando param e uma caixa desce da esteira para cima deles, vai junto um pouco e some. Suave. Parado se o celular pedir menos movimento. */
+.rbRobo{transform-box:view-box}
+.rbRoda{transform-box:fill-box;transform-origin:center}
+.rbCx{transform-box:fill-box}
+.rbE{animation:rbAndaE 20s ease-in-out infinite}
+.rbD{animation:rbAndaD 24s ease-in-out infinite;animation-delay:-9s}
+.rbE .rbRoda{animation:rbRodaE 20s linear infinite}
+.rbD .rbRoda{animation:rbRodaD 24s linear infinite;animation-delay:-9s}
+.rbE .rbCx{animation:rbCaixaE 20s ease-in-out infinite}
+.rbD .rbCx{animation:rbCaixaD 24s ease-in-out infinite;animation-delay:-9s}
+/* esquerda: vai para a direita (perto da placa) 0-22%, para 22-36% (pega a caixa), volta para a esquerda 36-62%, para 62-70% (deixa a caixa), volta ao meio 70-100% */
+@keyframes rbAndaE{0%{transform:translateX(0)}22%,36%{transform:translateX(24px)}62%,70%{transform:translateX(-26px)}100%{transform:translateX(0)}}
+@keyframes rbRodaE{0%{transform:rotate(0deg)}22%,36%{transform:rotate(300deg)}62%,70%{transform:rotate(-320deg)}100%{transform:rotate(0deg)}}
+@keyframes rbCaixaE{0%,22%{opacity:0;transform:translateY(-26px)}27%{opacity:1;transform:translateY(-14px)}32%,56%{opacity:1;transform:translateY(0)}64%,100%{opacity:0;transform:translateY(6px)}}
+/* direita (empilhadeira): vai para a esquerda (perto da placa) 0-20%, para 20-34% (pega a caixa), volta para a direita 34-60%, para 60-68% (deixa a caixa), volta ao meio 68-100% */
+@keyframes rbAndaD{0%{transform:translateX(0)}20%,34%{transform:translateX(-22px)}60%,68%{transform:translateX(26px)}100%{transform:translateX(0)}}
+@keyframes rbRodaD{0%{transform:rotate(0deg)}20%,34%{transform:rotate(-280deg)}60%,68%{transform:rotate(320deg)}100%{transform:rotate(0deg)}}
+@keyframes rbCaixaD{0%,20%{opacity:0;transform:translateY(-24px)}25%{opacity:1;transform:translateY(-12px)}30%,54%{opacity:1;transform:translateY(0)}62%,100%{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.rbRobo,.rbRoda,.rbCx{animation:none!important}}
