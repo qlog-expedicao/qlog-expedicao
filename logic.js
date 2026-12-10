@@ -547,36 +547,150 @@ function transpAche(nome,lista){const n=transpNorm(nome);if(!n)return '';
 function transpMsg(nome){return 'É '+nome+'.';}
 // v4.3.71: busca de transportadora/cliente nos botões. Ignora acento, maiúscula e espaços; acha em qualquer parte do nome (não tira palavras como "transportes").
 function buscaNorm(s){return semAcento(s);}
-// v4.3.74b: movimento aleatório dos robôs do chão e dos drones da esteira. Funções puras: recebem rnd() (Math.random no app) e devolvem o próximo trecho. Quem anima é o motor em nuvem.js (N.movLigar).
-const MOV_ROBO={E:{min:-44,max:2,casa:2,fora:-44},D:{min:4,max:50,casa:4,fora:50}};
-const MOV_DRONE={xMin:18,xMax:342,zA:100,zB:260,yMin:30,yDesce:26,yBonus:6,velMin:16,velMax:40};
+// v4.3.75: entregas com história. Robôs e drones trabalham de verdade: vão até o fim da esteira (lado direito, por onde as caixas saem), pegam uma caixa que está passando (ela some da esteira), levam para fora da tela (a doca) e depois voltam vazios, em horários sorteados; às vezes a cena fica só com a esteira. Funções puras (sem DOM): quem desenha é o motor de nuvem.js (N.mov). rnd() = Math.random no app.
+const MOV_C={XS:322,XD0:292,XD1:330,YH:100,FE:-55,FD:415,REST:{E:72,D:267},OFFS:[-240,-156,-70,0,84,170,240,324,410,480,564,650],ESC:{p:.8,m:.68,g:.52},BY:{E:236,D:244},ER:.6};
 function movN(rnd,a,b){return a+(b-a)*rnd();}
-function movRobo(rnd,lado,x0){
-  const q=MOV_ROBO[lado==='D'?'D':'E'];let x1=x0,t=0;
-  do{const r=rnd();
-    x1=r<.26?q.fora+(q.casa-q.fora)*movN(rnd,0,.06):r<.4?q.casa+(q.fora-q.casa)*movN(rnd,0,.12):movN(rnd,q.min,q.max);t++;
-  }while(Math.abs(x1-x0)<12&&t<10);
-  if(Math.abs(x1-x0)<12)x1=Math.abs(x0-q.fora)>Math.abs(x0-q.casa)?q.fora:q.casa;
-  x1=Math.max(q.min,Math.min(q.max,x1));
-  const vel=movN(rnd,11,26),dur=Math.max(.9,Math.abs(x1-x0)/vel);
-  return{x1,dur,vel};
-}
-function movCaixa(rnd,carrega){return carrega?(rnd()<.7?'solta':''):(rnd()<.6?'pega':'');}
-function movPausa(rnd,acao){const p=rnd()<.12?movN(rnd,2.6,4.5):movN(rnd,.3,1.9);return acao?Math.max(p,1.1):p;}
-function movDroneIni(rnd,yMid){return{x:movN(rnd,MOV_DRONE.xMin,MOV_DRONE.xMax),y:movN(rnd,MOV_DRONE.yMin,yMid)};}
-function movDroneCruza(x0,x1){const D=MOV_DRONE;return Math.min(x0,x1)<D.zB&&Math.max(x0,x1)>D.zA;}
-function movDrone(rnd,x0,y0,yMid){
-  const D=MOV_DRONE,fundo=y0>yMid,noMeio=x=>x>=D.zA&&x<=D.zB;let x1,t=0;
-  do{x1=movN(rnd,D.xMin,D.xMax);t++;}while((Math.abs(x1-x0)<25||(fundo&&movDroneCruza(x0,x1)))&&t<30);
-  if(fundo&&movDroneCruza(x0,x1))x1=x0<D.zA?movN(rnd,D.xMin,D.zA-1):movN(rnd,D.zB+1,D.xMax);
-  const lados=!noMeio(x0)&&!noMeio(x1)&&movDroneCruza(x0,x1);
-  const yMax=noMeio(x1)||lados?yMid:(noMeio(x0)?yMid+D.yBonus:yMid+D.yDesce);
-  const y1=movN(rnd,D.yMin,yMax),vel=movN(rnd,D.velMin,D.velMax);
-  const dur=Math.max(1.1,Math.min(8,Math.hypot(x1-x0,y1-y0)/vel));
-  const pausa=rnd()<.28?movN(rnd,.9,2.8):movN(rnd,0,.3);
-  return{x1,y1,dur,pausa,vel};
-}
 function movSeno(p){p=Math.max(0,Math.min(1,p));return .5-.5*Math.cos(Math.PI*p);}
+function movTipoCx(o){const k=((o%240)+240)%240;return k===84?'g':k===170?'p':'m';}
+function movFitaX(o,ms){return o+240*((ms%6000)/6000);}
+function movPassando(m,xs,tipos){
+  for(let i=0;i<MOV_C.OFFS.length;i++){const o=MOV_C.OFFS[i];
+    if(m.ocultos.indexOf(o)>=0||tipos.indexOf(movTipoCx(o))<0)continue;
+    const x=movFitaX(o,m.ms);if(x>=xs-1&&x<=xs+5.5)return o;}
+  return null;
+}
+function movGap(rnd,curto,longoP){
+  if(rnd()<(longoP==null?.22:longoP))return movN(rnd,11,20);
+  return curto?movN(rnd,1.5,5):movN(rnd,2.5,9);
+}
+function movCaminho(pts){let len=0;const ac=[0];for(let i=1;i<pts.length;i++){len+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);ac.push(len);}return{pts,len,ac};}
+function movPonto(c,p){
+  const s=movSeno(p)*c.len;let i=1;while(i<c.ac.length-1&&s>c.ac[i])i++;
+  const d=(c.ac[i]-c.ac[i-1])||1,k=Math.max(0,Math.min(1,(s-c.ac[i-1])/d));
+  return[c.pts[i-1][0]+(c.pts[i][0]-c.pts[i-1][0])*k,c.pts[i-1][1]+(c.pts[i][1]-c.pts[i-1][1])*k];
+}
+function movMundo(rnd){
+  const m={rnd,ms:0,fase:0,t:0,ocultos:[],lockR:null,lockD:null,calmaAte:0,atores:[],ev:[]};
+  m.atores.push(movRoboNovo(m,'E'),movRoboNovo(m,'D'),movDroneNovo(m,1),movDroneNovo(m,2));
+  return m;
+}
+// msFita = relógio da esteira em ms (animação CSS); sem ele usa o relógio do próprio mundo
+function movPasso(m,dt,msFita){
+  m.t+=dt;m.ms=msFita==null?m.ms+dt*1000:msFita;
+  const f=(m.ms%6000)/6000;
+  if(f<m.fase-.01)m.ocultos=m.ocultos.map(o=>o+240).filter(o=>o<=650); // a esteira voltou ao início: a mesma caixa passa a ser a de posição +240
+  m.fase=f;
+  m.ocultos=m.ocultos.filter(o=>movFitaX(o,m.ms)<405); // saiu da tela: libera
+  m.atores.forEach(a=>a.passo(dt));
+}
+// depois de uma entrega, às vezes a cena fica só com a esteira por um tempo (ninguém entra)
+function movCalma(m){if(m.t>=m.calmaAte&&m.rnd()<.2)m.calmaAte=m.t+movN(m.rnd,6,16);}
+function movEv(m,e){m.ev.push(e);if(m.ev.length>40)m.ev.shift();}
+function movReinicia(m){m.ocultos=[];m.fase=0;m.atores.forEach(a=>a.reinicia());}
+function movRoboNovo(m,quem){
+  const r=m.rnd,nat=quem==='E'?1:-1,C=MOV_C;
+  const a={m,tipo:'robo',quem,nat,x:C.REST[quem],y:0,f:nat,sx:1,odo:0,carrega:true,cxO:null,cxK:1,ov:null,fase:'ini',t:0,esp:movN(r,.5,3),turn:0,x0:0,x1:0,dur:1,sai:'',gap:0,entregas:0,vis:true,xb0:0,po:null};
+  const outro=()=>m.atores.find(b=>b.tipo==='robo'&&b!==a);
+  function ir(x1,vel,turn){a.x0=a.x;a.x1=x1;a.dur=Math.max(1,Math.abs(x1-a.x)/vel*1.12);a.turn=turn||0;a.t=0;}
+  function anda(){
+    const p=Math.max(0,Math.min(1,(a.t-a.turn)/a.dur)),x=a.x0+(a.x1-a.x0)*movSeno(p);
+    a.odo+=x-a.x;a.x=x;a.y=p>0&&p<1?-1.5*Math.abs(Math.sin(a.odo*Math.PI/6.5))*Math.sqrt(Math.sin(Math.PI*p)):0;
+    return p>=1;
+  }
+  function sair(lado){
+    a.sai=lado;a.f=lado==='D'?1:-1;
+    ir(lado==='D'?C.FD:C.FE,movN(r,26,42),a.sx*a.f*a.nat<.9?.55:0);a.fase='leva';
+  }
+  function entrar(){
+    if(m.t<m.calmaAte||(m.lockR&&m.lockR!==a)){a.gap=a.t+movN(r,.4,1.2);return;}
+    m.lockR=a;let lado=r()<(quem==='E'?.5:.2)?'E':'D';const o=outro();
+    if(o&&o.fase==='leva'&&o.vis&&o.sai===lado)lado=lado==='E'?'D':'E';
+    a.x=lado==='E'?C.FE:C.FD;a.f=lado==='E'?1:-1;a.sx=a.f*nat;a.carrega=false;a.cxK=0;a.cxO=null;a.y=0;
+    ir(C.XS,movN(r,28,44),0);a.fase='vem';a.vis=true;
+  }
+  function fimPega(){
+    a.carrega=true;a.cxO=a.po;a.cxK=1;a.ov=null;a.fase='gira';a.t=0;
+    const lado=r()<(quem==='E'?.5:.4)?'E':'D';a.sai=lado;a.f=lado==='D'?1:-1;
+    a.turn=a.sx*a.f*nat<.9?.6:.35;
+  }
+  a.reinicia=()=>{if(a.fase==='pega'){a.po=a.ov?a.ov.o:a.po;fimPega();}};
+  a.passo=dt=>{
+    a.t+=dt;a.sx+=(a.f*nat-a.sx)*Math.min(1,dt*8);
+    if(a.fase==='ini'){if(a.t>=a.esp)sair(quem);}
+    else if(a.fase==='leva'){
+      if(anda()){a.carrega=false;a.cxK=0;a.cxO=null;a.entregas++;movEv(m,{q:'robo',quem,ev:'entrega'});movCalma(m);a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,a.entregas<=1);if(m.lockR===a)m.lockR=null;}
+      else if(m.lockR===a&&Math.abs(a.x-C.XS)>55)m.lockR=null;
+    }
+    else if(a.fase==='fora'){if(a.t>=a.gap)entrar();}
+    else if(a.fase==='vem'){if(anda()){a.fase='espera';a.t=0;a.y=0;a.x=C.XS;}}
+    else if(a.fase==='espera'){
+      if(a.t>=.3){const o=movPassando(m,C.XS,'pmg');
+        if(o!=null){m.ocultos.push(o);a.xb0=movFitaX(o,m.ms);a.po=o;a.ov={o,bx:a.xb0,by:150,s:1,op:1};a.fase='pega';a.t=0;movEv(m,{q:'robo',quem,ev:'pega',o});}}
+    }
+    else if(a.fase==='pega'){
+      const p=Math.min(1,a.t/.95),k=Math.max(0,Math.min(1,(a.t-.7)/.25));
+      a.ov={o:a.po,bx:a.xb0+(C.XS-a.xb0)*movSeno(p),by:150+(C.BY[quem]-150)*p*p,s:1+(C.ER-1)*movSeno(p),op:1-k};a.cxO=a.po;a.cxK=k;
+      if(p>=1)fimPega();
+    }
+    else if(a.fase==='gira'){if(a.t>=a.turn)sair(a.sai);}
+    a.vis=a.fase!=='fora'&&a.x>-45&&a.x<405;
+  };
+  return a;
+}
+function movDroneNovo(m,n){
+  const r=m.rnd,C=MOV_C;
+  const a={m,tipo:'drone',n,x:n===1?56:296,y:n===1?50:40,carrega:n===2,tp:'p',cxO:n===2?170:null,ov:null,fase:'ini',t:0,esp:movN(r,.4,2.4),c:null,dur:1,xd:0,sai:'',gap:0,entregas:0,vis:true,xb0:0,po:null};
+  const outro=()=>m.atores.find(b=>b.tipo==='drone'&&b!==a);
+  const rota=(pts,vel)=>{a.c=movCaminho(pts);a.dur=Math.max(1,a.c.len/vel*1.15);a.t=0;};
+  function voa(){const p=Math.min(1,a.t/a.dur),q=movPonto(a.c,p);a.x=q[0];a.y=q[1];return p>=1;}
+  function seguraCx(){a.ov={o:a.cxO,bx:a.x,by:a.y+30,s:C.ESC[a.tp],op:1};}
+  function partir(){
+    const lado=r()<.55?'D':'T';a.sai=lado;a.fase='leva';
+    rota(lado==='D'?[[a.x,a.y],[a.x,Math.min(a.y,72)],[395,movN(r,34,64)]]:[[a.x,a.y],[a.x,Math.min(a.y,72)],[a.x+movN(r,-10,25),-38]],movN(r,28,46));
+  }
+  function buscar(ini){
+    const o=outro();let xd=movN(r,C.XD0,C.XD1);
+    if(o&&o.vis&&Math.abs(o.x-xd)<26){const d=o.x+26<=C.XD1&&(o.x>=311||o.x-26<C.XD0),e=o.x-26>=C.XD0;xd=d?movN(r,o.x+26,C.XD1):e?movN(r,C.XD0,o.x-26):Math.max(C.XD0,Math.min(C.XD1,xd));}
+    a.xd=xd;let pts;
+    if(ini)pts=[[a.x,a.y],[xd,46],[xd,C.YH]];
+    else{
+      let e=r();e=e<.4?'E':e<.7?'D':'T';
+      if(o&&o.fase==='leva'&&o.vis&&o.sai==='D'&&e==='D')e='E';
+      const yl=movN(r,32,46),yr=movN(r,30,56);
+      pts=e==='E'?[[-30,yl],[xd,yl],[xd,C.YH]]:e==='D'?[[395,yr],[xd,yr],[xd,C.YH]]:[[xd,-28],[xd,C.YH]];
+      a.x=pts[0][0];a.y=pts[0][1];
+    }
+    a.carrega=false;a.cxO=null;a.ov=null;a.vis=true;rota(pts,movN(r,26,44));a.fase='vem';
+  }
+  function fimPega(){a.carrega=true;a.cxO=a.po;a.tp=movTipoCx(a.po);seguraCx();partir();}
+  a.reinicia=()=>{if(a.fase==='pega'){a.po=a.ov?a.ov.o:a.po;fimPega();}};
+  a.passo=dt=>{
+    a.t+=dt;
+    if(a.fase==='ini'){if(a.carrega)seguraCx();if(a.t>=a.esp){if(a.carrega)partir();else if(!m.lockD){m.lockD=a;buscar(true);}else{a.esp=a.t+.8;}}}
+    else if(a.fase==='leva'){
+      if(voa()){a.carrega=false;a.cxO=null;a.ov=null;a.entregas++;movEv(m,{q:'drone',n,ev:'entrega'});movCalma(m);a.fase='fora';a.t=0;a.gap=movGap(r,a.entregas<=1,.2);a.x=a.sai==='D'?395:a.x;if(m.lockD===a)m.lockD=null;}
+      else seguraCx();
+    }
+    else if(a.fase==='fora'){
+      if(a.t>=a.gap){
+        if(m.t<m.calmaAte||(m.lockD&&m.lockD!==a))a.gap=a.t+movN(r,.4,1.2);
+        else{m.lockD=a;buscar(false);}}
+    }
+    else if(a.fase==='vem'){if(voa()){a.fase='espera';a.t=0;a.x=a.xd;a.y=C.YH;}}
+    else if(a.fase==='espera'){
+      if(a.t>=.5){const o=movPassando(m,a.x,'pm');
+        if(o!=null){m.ocultos.push(o);a.xb0=movFitaX(o,m.ms);a.po=o;a.ov={o,bx:a.xb0,by:150,s:1,op:1};a.fase='pega';a.t=0;movEv(m,{q:'drone',n,ev:'pega',o});}}
+    }
+    else if(a.fase==='pega'){
+      const p=Math.min(1,a.t/.9),e=movSeno(p),tp=movTipoCx(a.po);
+      a.ov={o:a.po,bx:a.xb0+(a.x-a.xb0)*e,by:150+(a.y+30-150)*e,s:1+(C.ESC[tp]-1)*e,op:1};
+      if(p>=1)fimPega();
+    }
+    a.vis=a.fase!=='fora'&&a.x>-40&&a.x<400&&a.y>-35;
+  };
+  if(a.carrega)seguraCx();
+  return a;
+}
 function buscaCombina(nome,busca){const b=buscaNorm(busca);if(!b)return true;return buscaNorm(nome).includes(b);}
 function transpNova(nome,lista){const t=String(nome||'').trim();
   if(!t)return {ok:false,nome:'',msg:'',ja:false};
@@ -820,5 +934,5 @@ function usoHTML(doc,now,ic){const r=usoResumo(doc,now);if(!r.ok)return '';
     +'<p class="usoResumo">'+e(r.texto)+'</p>'
     +'<div class="usoBarra" role="img" aria-label="'+e(r.texto)+'"><span class="usoBarraUso" style="width:'+wBar+'%"></span></div>'
     +'<p class="usoLivre">'+e(r.livreTxt)+'</p>'+graf+'</div>';}
-const L={buscaNorm,buscaCombina,MOV_ROBO,MOV_DRONE,movN,movRobo,movCaixa,movPausa,movDroneIni,movDroneCruza,movDrone,movSeno,jwtEmail,donoMembroNovo,donoEmailHash,donoEmailOk,googleEmail,DONO_NONCE_RE,donoNonceOk,donoTokenOk,donoVoltarUrl,donoGErro,REP_DIAS,REP_TXT_MAX,REP_TAG,REP_ID_RE,repNorm,repId,repTxt,repSemTag,repVisivel,repHistTem,repHistAdd,appCheckModo,temCSP,loginOk,uidOk,m2Preencher,escHTML,IMG_RE,imgOk,imgSrc,regIdOk,REG_ID_RE,TIPOS_OK,tipoOk,regLimpo,listaEscrever,listaDaNuvem,nomesDosRegistros,transpNorm,transpDist,transpAche,transpMsg,transpNova,naNuvem,ONLINE_MS,estaOnline,loginsOnline,pendentesNuvem,shareFotos,recCodMostra,recCodLimpa,recDia,recTemBloco,recBloco,shareTxtRec,shareTxt,identPedido,regChave,codCadastro,celTxt,chamadoCriar,chamadoParaProblema,chamadoDeProblema,chamadosLista,chamadosNovos,alternar,JANELA_MS,JANELA_OPCOES,janelaOk,janelaMs,janelaNome,acessoPedido,acessoTxt,REG_FIXOS,ehMeu,criadoBase,dentroJanela,limiteEdicao,podePedir,loginNorm,loginValido,loginHash,papelNome,pedidoCriar,pedidoTxt,ERROS_MAX,PROB_TXT_MAX,PROB_FILA_MAX,PROB_IMG_MAX,errosAdd,probCriar,probFilaAdd,probPlataforma,SCAN_MODOS,FORMATOS_BARRA,scanModoOk,scanChave,formatosModo,zxFormatosModo,modoAceitaFormato,candsModo,RASC_FOTOS,rascTem,rascSeparar,rascJuntar,estOrigens,origemTxt,estDeOrigem,estornosDe,avisoPrecisa,avisoMudancas,avisoCriar,avisoTxt,APK_URL,SITE_URL,versaoNum,versaoNova,baixouOk,LEITURAS,estavel,estavelMulti,LEITOR_GAP,LEITOR_RAPIDO,LEITOR_PAUSA,LEITOR_MIN,leitorEnter,leitorTab,leitorChar,leitorTecla,leitorPausa,leitorQuebra,longeTxt,longeBar,corrigirOCR,ROM,romRegioes,juntarPalavras,romJuntar,romAplicar,nfsTxt,fotosTxt,acharPlacas,semAcento,parecido,acharNaLista,limparPrivado,confAdd,confResumo,acharPlaca,acharNFs,acharQtd,lerRomaneio,preencherVazios,renomearNome,regsRenomear,vtNorm,volTotal,volTxt,normCod,parseCods,conferir,confStatus,codigo,proxSeq,fmtData,fmtHora,parseNFs,resumo,filtrar,relatorio,csv,validar,mesKey,meses,htmlMes,extrairCods,casarEsperado,tipoNome,addItem,itensTot,parseSkuLista,skuTexto,conferirSku,recStatus,locNorm,parseLocLista,locCasa,locPrep,locPrevia,locLinha,ocrLinhas,sha256,senhaHash,regNuvem,semAutor,regMescla,podeEditar,editadoTxt,fotoOp,regEditar,editValidar,FOTO_CAMPOS,FOTO_ALVO,tamDataUrl,leveTentativas,fotoSig,fotoDocs,fotosDeDocs,FOTO_VER_LAB,FOTO_VER_ORDEM,fotosLista,fotoVerIdx,fotosFaltando,precisaFotos,fotosSync,mesId,mesArquivar,paraLimpar,manterAoRemover,nomeMes,pastaReg,arquivoItens,crc32,utf8,b64bytes,bytesB64,Zip,itemBytes,SCRIPTS_ARQS,SCRIPTS_KEY,SCRIPTS_TESTOU,SCRIPTS_PEDIDO,SCRIPTS_FALHOU,SCRIPTS_VOLTA,SCRIPTS_MAX,SCRIPTS_PARTES,scriptsESuperAdm,scriptsPodeVer,scriptsArqOk,scriptsPacoteOk,scriptsSintaxeOk,scriptsLerTeste,scriptsGuardarTeste,scriptsMarcarTestou,scriptsJaTestou,scriptsLimparTeste,scriptsDeveAplicar,scriptsPodeEnviar,scriptsMontarPedido,scriptsFiltrarPartes,scriptsPedidoTxt,scriptsLinhas,scriptsEsc,scriptsCodigoHTML,scriptsMesmoConteudo,scriptsPediuLimpar,UPD_TENTOU_KEY,updJaTentou,updMarcarTentou,updPodeAuto,sobreFrases,sobreApp,sobreTxt,dataAtualizadaOk,USO_LIMITE,USO_MESES,usoBytes,usoLimite,usoNum,usoFmt,usoPct,usoPctTxt,usoMesNome,usoMeses,usoResumo,usoHTML};
+const L={buscaNorm,buscaCombina,MOV_C,movN,movSeno,movTipoCx,movFitaX,movPassando,movGap,movCaminho,movPonto,movMundo,movPasso,movReinicia,movCalma,movRoboNovo,movDroneNovo,jwtEmail,donoMembroNovo,donoEmailHash,donoEmailOk,googleEmail,DONO_NONCE_RE,donoNonceOk,donoTokenOk,donoVoltarUrl,donoGErro,REP_DIAS,REP_TXT_MAX,REP_TAG,REP_ID_RE,repNorm,repId,repTxt,repSemTag,repVisivel,repHistTem,repHistAdd,appCheckModo,temCSP,loginOk,uidOk,m2Preencher,escHTML,IMG_RE,imgOk,imgSrc,regIdOk,REG_ID_RE,TIPOS_OK,tipoOk,regLimpo,listaEscrever,listaDaNuvem,nomesDosRegistros,transpNorm,transpDist,transpAche,transpMsg,transpNova,naNuvem,ONLINE_MS,estaOnline,loginsOnline,pendentesNuvem,shareFotos,recCodMostra,recCodLimpa,recDia,recTemBloco,recBloco,shareTxtRec,shareTxt,identPedido,regChave,codCadastro,celTxt,chamadoCriar,chamadoParaProblema,chamadoDeProblema,chamadosLista,chamadosNovos,alternar,JANELA_MS,JANELA_OPCOES,janelaOk,janelaMs,janelaNome,acessoPedido,acessoTxt,REG_FIXOS,ehMeu,criadoBase,dentroJanela,limiteEdicao,podePedir,loginNorm,loginValido,loginHash,papelNome,pedidoCriar,pedidoTxt,ERROS_MAX,PROB_TXT_MAX,PROB_FILA_MAX,PROB_IMG_MAX,errosAdd,probCriar,probFilaAdd,probPlataforma,SCAN_MODOS,FORMATOS_BARRA,scanModoOk,scanChave,formatosModo,zxFormatosModo,modoAceitaFormato,candsModo,RASC_FOTOS,rascTem,rascSeparar,rascJuntar,estOrigens,origemTxt,estDeOrigem,estornosDe,avisoPrecisa,avisoMudancas,avisoCriar,avisoTxt,APK_URL,SITE_URL,versaoNum,versaoNova,baixouOk,LEITURAS,estavel,estavelMulti,LEITOR_GAP,LEITOR_RAPIDO,LEITOR_PAUSA,LEITOR_MIN,leitorEnter,leitorTab,leitorChar,leitorTecla,leitorPausa,leitorQuebra,longeTxt,longeBar,corrigirOCR,ROM,romRegioes,juntarPalavras,romJuntar,romAplicar,nfsTxt,fotosTxt,acharPlacas,semAcento,parecido,acharNaLista,limparPrivado,confAdd,confResumo,acharPlaca,acharNFs,acharQtd,lerRomaneio,preencherVazios,renomearNome,regsRenomear,vtNorm,volTotal,volTxt,normCod,parseCods,conferir,confStatus,codigo,proxSeq,fmtData,fmtHora,parseNFs,resumo,filtrar,relatorio,csv,validar,mesKey,meses,htmlMes,extrairCods,casarEsperado,tipoNome,addItem,itensTot,parseSkuLista,skuTexto,conferirSku,recStatus,locNorm,parseLocLista,locCasa,locPrep,locPrevia,locLinha,ocrLinhas,sha256,senhaHash,regNuvem,semAutor,regMescla,podeEditar,editadoTxt,fotoOp,regEditar,editValidar,FOTO_CAMPOS,FOTO_ALVO,tamDataUrl,leveTentativas,fotoSig,fotoDocs,fotosDeDocs,FOTO_VER_LAB,FOTO_VER_ORDEM,fotosLista,fotoVerIdx,fotosFaltando,precisaFotos,fotosSync,mesId,mesArquivar,paraLimpar,manterAoRemover,nomeMes,pastaReg,arquivoItens,crc32,utf8,b64bytes,bytesB64,Zip,itemBytes,SCRIPTS_ARQS,SCRIPTS_KEY,SCRIPTS_TESTOU,SCRIPTS_PEDIDO,SCRIPTS_FALHOU,SCRIPTS_VOLTA,SCRIPTS_MAX,SCRIPTS_PARTES,scriptsESuperAdm,scriptsPodeVer,scriptsArqOk,scriptsPacoteOk,scriptsSintaxeOk,scriptsLerTeste,scriptsGuardarTeste,scriptsMarcarTestou,scriptsJaTestou,scriptsLimparTeste,scriptsDeveAplicar,scriptsPodeEnviar,scriptsMontarPedido,scriptsFiltrarPartes,scriptsPedidoTxt,scriptsLinhas,scriptsEsc,scriptsCodigoHTML,scriptsMesmoConteudo,scriptsPediuLimpar,UPD_TENTOU_KEY,updJaTentou,updMarcarTentou,updPodeAuto,sobreFrases,sobreApp,sobreTxt,dataAtualizadaOk,USO_LIMITE,USO_MESES,usoBytes,usoLimite,usoNum,usoFmt,usoPct,usoPctTxt,usoMesNome,usoMeses,usoResumo,usoHTML};
 if(typeof module!=='undefined')module.exports=L; else root.L=L;})(this);
