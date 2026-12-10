@@ -555,8 +555,8 @@ function buscaNorm(s){return semAcento(s);}
 const MOV_C={XS:322,XD0:292,XD1:330,YH:88,FE:-80,FD:440,REST:{E:56,D:275},ESC:{p:.8,m:.68,g:.52},BY:{E:226.28,D:237.88},ER:.72,KR:1.6,GANCHO:50,TOPO:-60,REPO:[6,13],FADE:1.1};
 // prateleiras de origem (as caixas verdes já desenhadas no galpão, lado direito). cx = centro; bot = base da caixa; s0 = escala da caixa da esteira pequena (24 de altura) que dá a altura da caixa da prateleira
 const MOV_PRAT=[
-  {id:'rb1',uso:'robo',cx:332,bot:148,s0:.5},
-  {id:'rb2',uso:'robo',cx:306,bot:114,s0:.42},
+  {id:'rb1',uso:'robo',cx:329.5,bot:196,s0:.46}, // v4.3.78: prateleira mais baixa, abaixo da esteira
+  {id:'rb2',uso:'robo',cx:347,bot:196,s0:.44},
   {id:'dr1',uso:'drone',cx:328,bot:80,s0:.58},
   {id:'dr2',uso:'drone',cx:287,bot:80,s0:.67}
 ];
