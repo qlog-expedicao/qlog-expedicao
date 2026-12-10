@@ -1,4 +1,4 @@
-const CACHE='qlog-v4.3.75';
+const CACHE='qlog-v4.3.76';
 const ASSETS=["./","logo.png","teste-carregar.js","ocr/eng.traineddata.gz","ocr/tesseract-core-simd-lstm.wasm.js","ocr/tesseract.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/worker.min.js","firebase-config.js","app.js","fb-app.js","fb-firestore.js","style.css","icon-512.png","zxing/zxing.min.js","manifest.webmanifest","scripts-painel.js","marca.png","icon-192.png","nuvem.js","icon-180.png","favicon.png","marca-txt.png","splash0.png","tema.js","splash.webp","logic.js","splash.js","index.html","fb-auth.js","fb-carregar.js","icone.png"];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(async c=>{for(const u of ASSETS){try{await c.add(u);}catch(x){}}}).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==CACHE).map(n=>caches.delete(n)))).then(()=>self.clients.claim()));});

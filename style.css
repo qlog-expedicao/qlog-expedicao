@@ -563,5 +563,5 @@ html[data-tema=retro] .cliBusca>.qi,html[data-tema=retro] .cliBuscaX{color:var(-
 .rbRoda{transform-box:fill-box;transform-origin:center}
 .rbCx{transform-box:fill-box}
 /* v4.3.74b: o movimento dos robôs (trechos, pausas, caixa e rodas) é sorteado por N.mov em nuvem.js; aqui só fica a posição parada (sem JS ou com menos movimento): empilhadeira 4px afastada da placa */
-.rbD{transform:translate(4px,0)}
+.rbE{transform:translate(-16px,0)}.rbD{transform:translate(12px,0)} /* v4.3.76: robôs maiores, parados longe da placa */
 @media (prefers-reduced-motion:reduce){.rbRobo,.rbRoda,.rbCx{animation:none!important}}

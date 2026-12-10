@@ -548,7 +548,8 @@ function transpMsg(nome){return 'É '+nome+'.';}
 // v4.3.71: busca de transportadora/cliente nos botões. Ignora acento, maiúscula e espaços; acha em qualquer parte do nome (não tira palavras como "transportes").
 function buscaNorm(s){return semAcento(s);}
 // v4.3.75: entregas com história. Robôs e drones trabalham de verdade: vão até o fim da esteira (lado direito, por onde as caixas saem), pegam uma caixa que está passando (ela some da esteira), levam para fora da tela (a doca) e depois voltam vazios, em horários sorteados; às vezes a cena fica só com a esteira. Funções puras (sem DOM): quem desenha é o motor de nuvem.js (N.mov). rnd() = Math.random no app.
-const MOV_C={XS:322,XD0:292,XD1:330,YH:100,FE:-55,FD:415,REST:{E:72,D:267},OFFS:[-240,-156,-70,0,84,170,240,324,410,480,564,650],ESC:{p:.8,m:.68,g:.52},BY:{E:236,D:244},ER:.6};
+// v4.3.76: proporções — robôs 1,6x (KR) e drones 1,7x maiores; caixa no robô = .72 da caixa da esteira, no drone pendurada por um fio curto (bem menor que o drone). Robôs entram e saem pela direita (não passam atrás da placa Qlog).
+const MOV_C={XS:322,XD0:292,XD1:330,YH:88,FE:-80,FD:440,REST:{E:56,D:275},OFFS:[-240,-156,-70,0,84,170,240,324,410,480,564,650],ESC:{p:.8,m:.68,g:.52},BY:{E:226.28,D:237.88},ER:.72,KR:1.6,GANCHO:50,TOPO:-60};
 function movN(rnd,a,b){return a+(b-a)*rnd();}
 function movSeno(p){p=Math.max(0,Math.min(1,p));return .5-.5*Math.cos(Math.PI*p);}
 function movTipoCx(o){const k=((o%240)+240)%240;return k===84?'g':k===170?'p':'m';}
@@ -599,23 +600,23 @@ function movRoboNovo(m,quem){
   }
   function sair(lado){
     a.sai=lado;a.f=lado==='D'?1:-1;
-    ir(lado==='D'?C.FD:C.FE,movN(r,26,42),a.sx*a.f*a.nat<.9?.55:0);a.fase='leva';
+    ir(lado==='D'?C.FD:C.FE,movN(r,26,42),quem!=='D'&&a.sx*a.f*a.nat<.9?.55:0);a.fase='leva';
   }
   function entrar(){
-    if(m.t<m.calmaAte||(m.lockR&&m.lockR!==a)){a.gap=a.t+movN(r,.4,1.2);return;}
-    m.lockR=a;let lado=r()<(quem==='E'?.5:.2)?'E':'D';const o=outro();
-    if(o&&o.fase==='leva'&&o.vis&&o.sai===lado)lado=lado==='E'?'D':'E';
+    const o=outro();
+    if(m.t<m.calmaAte||(m.lockR&&m.lockR!==a)||(o&&o.fase==='leva'&&o.vis)){a.gap=a.t+movN(r,.4,1.2);return;}
+    m.lockR=a;const lado='D';
     a.x=lado==='E'?C.FE:C.FD;a.f=lado==='E'?1:-1;a.sx=a.f*nat;a.carrega=false;a.cxK=0;a.cxO=null;a.y=0;
     ir(C.XS,movN(r,28,44),0);a.fase='vem';a.vis=true;
   }
   function fimPega(){
     a.carrega=true;a.cxO=a.po;a.cxK=1;a.ov=null;a.fase='gira';a.t=0;
-    const lado=r()<(quem==='E'?.5:.4)?'E':'D';a.sai=lado;a.f=lado==='D'?1:-1;
-    a.turn=a.sx*a.f*nat<.9?.6:.35;
+    const lado='D';a.sai=lado;a.f=1;
+    a.turn=quem!=='D'&&a.sx*a.f*nat<.9?.6:.35;
   }
   a.reinicia=()=>{if(a.fase==='pega'){a.po=a.ov?a.ov.o:a.po;fimPega();}};
   a.passo=dt=>{
-    a.t+=dt;a.sx+=(a.f*nat-a.sx)*Math.min(1,dt*8);
+    a.t+=dt;a.sx+=((quem==='D'?1:a.f*nat)-a.sx)*Math.min(1,dt*8); // v4.3.76: a empilhadeira não vira (sai de ré), assim a traseira maior nunca entra na placa
     if(a.fase==='ini'){if(a.t>=a.esp)sair(quem);}
     else if(a.fase==='leva'){
       if(anda()){a.carrega=false;a.cxK=0;a.cxO=null;a.entregas++;movEv(m,{q:'robo',quem,ev:'entrega'});movCalma(m);a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,a.entregas<=1);if(m.lockR===a)m.lockR=null;}
@@ -633,7 +634,7 @@ function movRoboNovo(m,quem){
       if(p>=1)fimPega();
     }
     else if(a.fase==='gira'){if(a.t>=a.turn)sair(a.sai);}
-    a.vis=a.fase!=='fora'&&a.x>-45&&a.x<405;
+    a.vis=a.fase!=='fora'&&a.x>-70&&a.x<430;
   };
   return a;
 }
@@ -643,10 +644,10 @@ function movDroneNovo(m,n){
   const outro=()=>m.atores.find(b=>b.tipo==='drone'&&b!==a);
   const rota=(pts,vel)=>{a.c=movCaminho(pts);a.dur=Math.max(1,a.c.len/vel*1.15);a.t=0;};
   function voa(){const p=Math.min(1,a.t/a.dur),q=movPonto(a.c,p);a.x=q[0];a.y=q[1];return p>=1;}
-  function seguraCx(){a.ov={o:a.cxO,bx:a.x,by:a.y+30,s:C.ESC[a.tp],op:1};}
+  function seguraCx(){a.ov={o:a.cxO,bx:a.x,by:a.y+C.GANCHO,s:C.ESC[a.tp],op:1};}
   function partir(){
     const lado=r()<.55?'D':'T';a.sai=lado;a.fase='leva';
-    rota(lado==='D'?[[a.x,a.y],[a.x,Math.min(a.y,72)],[395,movN(r,34,64)]]:[[a.x,a.y],[a.x,Math.min(a.y,72)],[a.x+movN(r,-10,25),-38]],movN(r,28,46));
+    rota(lado==='D'?[[a.x,a.y],[a.x,Math.min(a.y,72)],[395,movN(r,34,64)]]:[[a.x,a.y],[a.x,Math.min(a.y,72)],[a.x+movN(r,-10,25),C.TOPO]],movN(r,28,46));
   }
   function buscar(ini){
     const o=outro();let xd=movN(r,C.XD0,C.XD1);
@@ -683,7 +684,7 @@ function movDroneNovo(m,n){
     }
     else if(a.fase==='pega'){
       const p=Math.min(1,a.t/.9),e=movSeno(p),tp=movTipoCx(a.po);
-      a.ov={o:a.po,bx:a.xb0+(a.x-a.xb0)*e,by:150+(a.y+30-150)*e,s:1+(C.ESC[tp]-1)*e,op:1};
+      a.ov={o:a.po,bx:a.xb0+(a.x-a.xb0)*e,by:150+(a.y+C.GANCHO-150)*e,s:1+(C.ESC[tp]-1)*e,op:1};
       if(p>=1)fimPega();
     }
     a.vis=a.fase!=='fora'&&a.x>-40&&a.x<400&&a.y>-35;
