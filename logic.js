@@ -555,8 +555,6 @@ function buscaNorm(s){return semAcento(s);}
 const MOV_C={XS:322,XD0:292,XD1:330,YH:88,FE:-80,FD:440,REST:{E:56,D:275},ESC:{p:.8,m:.68,g:.52},BY:{E:226.28,D:237.88},ER:.72,KR:1.6,GANCHO:50,TOPO:-60,REPO:[6,13],FADE:1.1};
 // prateleiras de origem (as caixas verdes já desenhadas no galpão, lado direito). cx = centro; bot = base da caixa; s0 = escala da caixa da esteira pequena (24 de altura) que dá a altura da caixa da prateleira
 const MOV_PRAT=[
-  {id:'rb1',uso:'robo',cx:329.5,bot:196,s0:.46}, // v4.3.78: prateleira mais baixa, abaixo da esteira
-  {id:'rb2',uso:'robo',cx:347,bot:196,s0:.44},
   {id:'dr1',uso:'drone',cx:328,bot:80,s0:.58},
   {id:'dr2',uso:'drone',cx:287,bot:80,s0:.67}
 ];
@@ -578,7 +576,7 @@ function movPratEscolhe(m,uso){
   const livres=m.prat.filter(p=>p.uso===uso&&p.est==='ok');
   if(!livres.length)return null;
   let pool=livres;
-  if(uso==='robo'&&m.rnd()<.65){const mb=Math.max.apply(null,livres.map(p=>p.bot));pool=livres.filter(p=>p.bot===mb);}
+
   const p=pool[Math.floor(m.rnd()*pool.length)%pool.length];
   p.est='res';return p;
 }
@@ -604,9 +602,13 @@ function movCalma(m){if(m.t>=m.calmaAte&&m.rnd()<.2)m.calmaAte=m.t+movN(m.rnd,6,
 function movEv(m,e){m.ev.push(e);if(m.ev.length>40)m.ev.shift();}
 // ao retomar (aba voltou), uma transferência no meio termina; as prateleiras continuam como estavam
 function movReinicia(m){m.atores.forEach(a=>a.reinicia());}
+// v4.3.79: robôs só transportam e atravessam a tela inteira, de borda a borda. Entram por uma borda já com a caixa em cima, atravessam
+// (passando atrás da placa Qlog, que fica por cima) e saem pela borda oposta, ainda com a caixa. O sentido é sorteado a cada viagem; como nunca espelham,
+// da esquerda para a direita andam de frente e da direita para a esquerda andam de ré. Às vezes param um pouco no meio, num ponto sorteado.
+// Sem pegar, sem largar, sem prateleira.
 function movRoboNovo(m,quem){
   const r=m.rnd,C=MOV_C;
-  const a={m,tipo:'robo',quem,x:C.REST[quem],y:0,sx:1,odo:0,carrega:true,cxK:1,ov:null,fase:'ini',t:0,esp:movN(r,.5,3),x0:0,x1:0,dur:1,gap:0,entregas:0,vis:true,prat:null,sai:''};
+  const a={m,tipo:'robo',quem,x:C.REST[quem],y:0,sx:1,odo:0,carrega:true,cxK:1,ov:null,fase:'ini',t:0,esp:movN(r,.5,3),x0:0,x1:0,dur:1,gap:0,entregas:0,vis:true,prat:null,dir:1,alvo:0,pausado:false,pausa:0,pausas:0};
   const outro=()=>m.atores.find(b=>b.tipo==='robo'&&b!==a);
   function ir(x1,vel){a.x0=a.x;a.x1=x1;a.dur=Math.max(.6,Math.abs(x1-a.x)/vel*1.12);a.t=0;}
   function anda(){
@@ -614,42 +616,40 @@ function movRoboNovo(m,quem){
     a.odo+=x-a.x;a.x=x;a.y=p>0&&p<1?-1.5*Math.abs(Math.sin(a.odo*Math.PI/6.5))*Math.sqrt(Math.sin(Math.PI*p)):0;
     return p>=1;
   }
-  function sair(lado){
-    a.sai=lado;
-    ir(lado==='D'?C.FD:C.FE,movN(r,26,42));a.fase='leva';
-  }
   function entrar(){
     const o=outro();
-    if(m.t<m.calmaAte||(m.lockR&&m.lockR!==a)||(o&&o.fase==='leva'&&o.vis)){a.gap=a.t+movN(r,.4,1.2);return;}
-    const p=movPratEscolhe(m,'robo');
-    if(!p){a.gap=a.t+movN(r,.5,1.5);return;}
-    m.lockR=a;a.prat=p;
-    a.x=C.FD;a.carrega=false;a.cxK=0;a.y=0;
-    ir(p.cx,movN(r,28,44));a.fase='vem';a.vis=true;
+    if(m.t<m.calmaAte||(m.lockR&&m.lockR!==a)||(o&&o.vis&&o.fase!=='ini')){a.gap=a.t+movN(r,.4,1.2);return;}
+    m.lockR=a;
+    a.dir=r()<.5?1:-1;
+    a.x=a.dir>0?C.FE:C.FD;a.alvo=a.dir>0?C.FD:C.FE;
+    a.carrega=true;a.cxK=1;a.y=0;a.vis=true;a.pausado=false;
+    a.pausaPonto=movN(r,120,240);a.querPausa=r()<.35;a.pausa=movN(r,.4,1.2);
+    ir(a.alvo,movN(r,26,46));a.fase='atravessa';
   }
-  function fimPega(){
-    a.carrega=true;a.cxK=1;a.ov=null;a.sai='D';
-    sair('D');
-  }
-  a.reinicia=()=>{if(a.fase==='pega')fimPega();};
+  a.reinicia=()=>{};
   a.passo=dt=>{
-    a.t+=dt;a.sx=1; // v4.3.77: nunca espelha
-    if(a.fase==='ini'){if(a.t>=a.esp)sair(quem);}
-    else if(a.fase==='leva'){
-      if(anda()){a.carrega=false;a.cxK=0;a.entregas++;movEv(m,{q:'robo',quem,ev:'entrega'});movCalma(m);a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,a.entregas<=1);if(m.lockR===a)m.lockR=null;}
-      else if(m.lockR===a&&a.prat&&Math.abs(a.x-a.prat.cx)>55)m.lockR=null;
+    a.t+=dt;a.sx=1; // nunca espelha
+    if(a.fase==='ini'){if(a.t>=a.esp){ir(quem==='E'?C.FE:C.FD,movN(r,26,42));a.fase='sai';}} // começo: o robô parado sai pela borda de fora do seu lado, com a caixa
+    else if(a.fase==='atravessa'){
+      if(a.querPausa&&!a.pausado&&((a.dir>0&&a.x>=a.pausaPonto)||(a.dir<0&&a.x<=a.pausaPonto))){a.fase='pausa';a.t=0;a.y=0;a.pausado=true;a.guarda=null;return;}
+      if(anda()){
+        a.entregas++;movEv(m,{q:'robo',quem,ev:'transporte',dir:a.dir});movCalma(m);
+        a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,a.entregas<=1);if(m.lockR===a)m.lockR=null;
+      }
+    }
+    else if(a.fase==='pausa'){
+      if(a.t>=a.pausa){a.fase='atravessa2';ir(a.alvo,movN(r,26,46));}
+    }
+    else if(a.fase==='atravessa2'){
+      if(anda()){
+        a.entregas++;movEv(m,{q:'robo',quem,ev:'transporte',dir:a.dir});movCalma(m);
+        a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,a.entregas<=1);if(m.lockR===a)m.lockR=null;
+      }
+    }
+    else if(a.fase==='sai'){
+      if(anda()){a.fase='fora';a.t=0;a.y=0;a.gap=movGap(r,true);if(m.lockR===a)m.lockR=null;}
     }
     else if(a.fase==='fora'){if(a.t>=a.gap)entrar();}
-    else if(a.fase==='vem'){if(anda()){a.fase='espera';a.t=0;a.y=0;a.x=a.prat.cx;}}
-    else if(a.fase==='espera'){
-      if(a.t>=.35){const p=a.prat;movPratTira(m,p);
-        a.ov={bx:p.cx,by:p.bot,s:p.s0,op:1};a.fase='pega';a.t=0;movEv(m,{q:'robo',quem,ev:'pega',pr:p.id});}
-    }
-    else if(a.fase==='pega'){
-      const p=Math.min(1,a.t/1.05),k=Math.max(0,Math.min(1,(a.t-.8)/.25)),pr=a.prat,e=movSeno(p);
-      a.ov={bx:pr.cx+(a.x-pr.cx)*e,by:pr.bot+(C.BY[quem]-pr.bot)*p*p,s:pr.s0+(C.ER-pr.s0)*e,op:1-k};a.cxK=k;
-      if(p>=1)fimPega();
-    }
     a.vis=a.fase!=='fora'&&a.x>-70&&a.x<430;
   };
   return a;
